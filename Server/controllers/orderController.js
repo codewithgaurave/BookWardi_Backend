@@ -1847,10 +1847,17 @@ export const createOrder = async (req, res) => {
     // Group items by unique seller to support individual multi-vendor sub-orders
     const sellerGroupsMap = new Map();
     for (const item of orderItems) {
+      const rawSellerId = item.sellerId || item.sellerDetails?.sellerId || null;
+      const extractedSellerId = rawSellerId && typeof rawSellerId === 'object' && rawSellerId._id ? rawSellerId._id : rawSellerId;
+      const extractedStoreName = (rawSellerId && typeof rawSellerId === 'object' && rawSellerId.storeName) ||
+        item.sellerDetails?.storeName ||
+        item.sellerStoreName ||
+        (item.storeName && item.storeName !== "BookVardi Verified Seller" ? item.storeName : "") ||
+        "";
+
       const sKey = String(
-        item.sellerId?._id ||
-        item.sellerId ||
-        item.sellerDetails?.sellerId ||
+        extractedSellerId ||
+        extractedStoreName ||
         item.storeName ||
         item.sellerName ||
         "default_seller"
@@ -1858,9 +1865,9 @@ export const createOrder = async (req, res) => {
 
       if (!sellerGroupsMap.has(sKey)) {
         sellerGroupsMap.set(sKey, {
-          sellerId: item.sellerId || item.sellerDetails?.sellerId || null,
-          sellerStoreName: item.storeName || item.sellerName || item.sellerDetails?.storeName || "",
-          sellerDetails: item.sellerDetails || null,
+          sellerId: extractedSellerId,
+          sellerStoreName: extractedStoreName,
+          sellerDetails: item.sellerDetails || (rawSellerId && typeof rawSellerId === 'object' ? rawSellerId : null),
           items: []
         });
       }
@@ -2034,7 +2041,7 @@ export const createOrder = async (req, res) => {
       isSubOrder: false,
       subOrderIndex: 1,
       subOrdersCount: 1,
-      sellerId: primarySeller.sellerId || null,
+      sellerId: (primarySeller.sellerId && primarySeller.sellerId._id) ? primarySeller.sellerId._id : (primarySeller.sellerId || null),
       sellerStoreName: allSellerStoreNames || primarySeller.sellerStoreName || "",
       userId: resolvedUserId,
       customer: customer || {

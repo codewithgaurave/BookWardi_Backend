@@ -229,9 +229,19 @@ const getExpandedSellerScope = async (req) => {
     if (combinedSellerKeys.length > 0) {
       orderOrConditions.push(
         { sellerId: { $in: combinedSellerKeys } },
+        { "sellerId._id": { $in: combinedSellerKeys } },
+        { "sellerId.id": { $in: combinedSellerKeys } },
         { seller: { $in: combinedSellerKeys } },
+        { "seller._id": { $in: combinedSellerKeys } },
         { "items.sellerId": { $in: combinedSellerKeys } },
-        { "items.seller": { $in: combinedSellerKeys } }
+        { "items.sellerId._id": { $in: combinedSellerKeys } },
+        { "items.sellerId.id": { $in: combinedSellerKeys } },
+        { "items.seller": { $in: combinedSellerKeys } },
+        { "items.seller._id": { $in: combinedSellerKeys } },
+        { "sellerDetails.sellerId": { $in: combinedSellerKeys } },
+        { "sellerDetails.sellerId._id": { $in: combinedSellerKeys } },
+        { "items.sellerDetails.sellerId": { $in: combinedSellerKeys } },
+        { "items.sellerDetails.sellerId._id": { $in: combinedSellerKeys } }
       );
     }
     if (strExpandedSellerIds.length > 0) {
@@ -239,16 +249,29 @@ const getExpandedSellerScope = async (req) => {
         { "items.sellerPhone": { $in: strExpandedSellerIds } },
         { "items.sellerEmail": { $in: strExpandedSellerIds } },
         { "items.storeName": { $in: strExpandedSellerIds } },
+        { "items.sellerStoreName": { $in: strExpandedSellerIds } },
+        { "items.sellerId.storeName": { $in: strExpandedSellerIds } },
+        { "sellerId.storeName": { $in: strExpandedSellerIds } },
         { storeName: { $in: strExpandedSellerIds } },
-        { sellerStoreName: { $in: strExpandedSellerIds } }
+        { sellerStoreName: { $in: strExpandedSellerIds } },
+        { "sellerDetails.storeName": { $in: strExpandedSellerIds } },
+        { "items.sellerDetails.storeName": { $in: strExpandedSellerIds } }
       );
     }
     if (allProductKeys.length > 0) {
+      const variantRegexes = allProductKeys
+        .map(k => String(k))
+        .filter(k => k.length >= 6)
+        .map(k => new RegExp(`^${k.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}(-[a-zA-Z0-9_-]+)?$`, "i"));
+
       orderOrConditions.push(
         { "items.productId": { $in: allProductKeys } },
         { "items.id": { $in: allProductKeys } },
         { "items._id": { $in: allProductKeys } }
       );
+      if (variantRegexes.length > 0) {
+        orderOrConditions.push({ "items.productId": { $in: variantRegexes } });
+      }
     }
 
     const filter = orderOrConditions.length > 0 ? { $or: orderOrConditions } : { _id: null };
@@ -272,9 +295,9 @@ export const isItemBelongingToSellerScope = (item, scope) => {
   const productNameRegexes = scope?.productNameRegexes || [];
   if (!strExpandedSellerIds || !strExpandedSellerIds.length) return false;
 
-  const itemSellerIdStr = item.sellerId ? String(item.sellerId._id || item.sellerId) : "";
-  const itemSellerStr = item.seller ? String(item.seller._id || item.seller) : "";
-  const itemStoreNameStr = item.storeName ? String(item.storeName) : "";
+  const itemSellerIdStr = item.sellerId ? String(item.sellerId._id || item.sellerId.id || item.sellerId) : "";
+  const itemSellerStr = item.seller ? String(item.seller._id || item.seller.id || item.seller) : "";
+  const itemStoreNameStr = item.sellerId?.storeName || item.sellerStoreName || item.storeName || "";
 
   const cleanItemSellerId = itemSellerIdStr.toLowerCase();
   const cleanItemSeller = itemSellerStr.toLowerCase();
@@ -290,7 +313,11 @@ export const isItemBelongingToSellerScope = (item, scope) => {
     );
   });
 
-  const matchProduct = (item.productId || item.id || item._id) && strAllProductKeys.includes(String(item.productId?._id || item.productId || item.id || item._id));
+  const rawItemProdId = String(item.productId?._id || item.productId || item.id || item._id || "");
+  const baseItemProdId = rawItemProdId.replace(/-[a-zA-Z0-9_-]+$/, "");
+  const matchProduct = Boolean(
+    rawItemProdId && (strAllProductKeys.includes(rawItemProdId) || strAllProductKeys.includes(baseItemProdId))
+  );
   const matchName = item.name && productNameRegexes.some((regex) => regex.test(item.name));
   return Boolean(matchSeller || matchProduct || matchName);
 };
@@ -315,8 +342,8 @@ export const formatSellerSingleOrder = (o, scope = null) => {
   const isOrderBelongingToSeller = Boolean(strExpandedSellerIds && strExpandedSellerIds.some((sId) => {
     if (!sId) return false;
     const cleanSId = String(sId).toLowerCase();
-    const ordSellerId = o.sellerId ? String(o.sellerId._id || o.sellerId).toLowerCase() : "";
-    const ordStore = (o.storeName || o.sellerStoreName || "").toLowerCase();
+    const ordSellerId = o.sellerId ? String(o.sellerId._id || o.sellerId.id || o.sellerId).toLowerCase() : "";
+    const ordStore = (o.sellerId?.storeName || o.storeName || o.sellerStoreName || o.sellerDetails?.storeName || "").toLowerCase();
     return (
       (ordSellerId && (ordSellerId === cleanSId || (cleanSId.length >= 8 && ordSellerId.endsWith(cleanSId.slice(-10))))) ||
       (ordStore && (ordStore === cleanSId || cleanSId === ordStore))
@@ -582,9 +609,9 @@ export const formatSellerSingleOrder = (o, scope = null) => {
     shiprocketOrderId: o.shiprocketOrderId || null,
     shiprocketShipmentId: o.shiprocketShipmentId || null,
     sellerDetails: o.sellerDetails || orderItems[0]?.sellerDetails || null,
-    sellerStoreName: o.sellerStoreName || o.storeName || orderItems[0]?.sellerStoreName || orderItems[0]?.storeName || o.sellerDetails?.storeName || scope?.storeName || "",
-    storeName: o.storeName || o.sellerStoreName || orderItems[0]?.storeName || orderItems[0]?.sellerStoreName || o.sellerDetails?.storeName || scope?.storeName || "",
-    sellerName: o.sellerName || orderItems[0]?.sellerName || o.sellerDetails?.sellerName || scope?.storeName || "",
+    sellerStoreName: (o.sellerStoreName && o.sellerStoreName !== "BookVardi Verified Seller" ? o.sellerStoreName : null) || o.sellerId?.storeName || o.sellerDetails?.storeName || orderItems[0]?.sellerStoreName || orderItems[0]?.storeName || scope?.storeName || o.sellerStoreName || "",
+    storeName: (o.storeName && o.storeName !== "BookVardi Verified Seller" ? o.storeName : null) || o.sellerId?.storeName || o.sellerDetails?.storeName || orderItems[0]?.storeName || orderItems[0]?.sellerStoreName || scope?.storeName || o.storeName || "",
+    sellerName: (o.sellerName && o.sellerName !== "BookVardi Verified Seller" ? o.sellerName : null) || o.sellerId?.name || o.sellerDetails?.sellerName || orderItems[0]?.sellerName || scope?.storeName || o.sellerName || "",
     selfDeliveryDetails: sanitizeSelfDeliveryForSeller(o.selfDeliveryDetails || orderItems[0]?.selfDeliveryDetails),
     commissionRate: orderSettlement.commissionRate,
     commissionAmount: orderSettlement.commissionAmount,
