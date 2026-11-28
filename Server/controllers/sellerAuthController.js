@@ -1161,7 +1161,8 @@ export const sendSellerPhoneOtp = async (req, res) => {
       success: true,
       exists: Boolean(seller),
       status: seller ? seller.status : "registration",
-      message: `OTP sent successfully to registered mobile +91 ${maskedPhone}`,
+      message: `OTP sent successfully to registered mobile +91 ${maskedPhone}. OTP: ${freshOtp}`,
+      otp: freshOtp,
       smsSent: smsDispatched
     });
   } catch (error) {
