@@ -158,13 +158,22 @@ export const createLinkedAccountForSeller = async (sellerOrId) => {
 
     // Step 1: Create Linked Account if not already present
     if (!accountId) {
+      const resolvedBizType = mapBusinessType(seller.businessType);
+      const panVal = String(seller.documents?.panNumber || seller.ownerDetails?.ownerPan || "").trim().toUpperCase();
+      const gstVal = String(seller.gstNumber || "").trim().toUpperCase();
+      const isCompanyPanAllowed = !["proprietorship", "individual"].includes(resolvedBizType);
+      const legalInfo = {
+        ...(isCompanyPanAllowed && panVal ? { pan: panVal } : {}),
+        ...(gstVal && gstVal.length === 15 ? { gst: gstVal } : {})
+      };
+
       const accountPayload = {
         email,
         phone: phone10 ? `+91${phone10}` : undefined,
         type: "route",
         reference_id: String(seller._id),
         legal_business_name: legalName,
-        business_type: mapBusinessType(seller.businessType),
+        business_type: resolvedBizType,
         contact_name: contactName,
         profile: {
           category: "ecommerce",
@@ -180,16 +189,7 @@ export const createLinkedAccountForSeller = async (sellerOrId) => {
             }
           }
         },
-        ...(seller.gstNumber || seller.documents?.panNumber || seller.ownerDetails?.ownerPan
-          ? {
-              legal_info: {
-                ...(seller.documents?.panNumber || seller.ownerDetails?.ownerPan
-                  ? { pan: String(seller.documents?.panNumber || seller.ownerDetails?.ownerPan).trim().toUpperCase() }
-                  : {}),
-                ...(seller.gstNumber ? { gst: String(seller.gstNumber).trim().toUpperCase() } : {})
-              }
-            }
-          : {})
+        ...(Object.keys(legalInfo).length > 0 ? { legal_info: legalInfo } : {})
       };
 
       let accRes;
