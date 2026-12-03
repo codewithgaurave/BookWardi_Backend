@@ -978,6 +978,21 @@ export async function reconcileSellerSettlementBalances(sellerId, options = {}) 
             item.isSettlementMatured = false;
             orderModified = true;
           }
+          // Sync exact `on_hold_until` (Return Window + 1 day buffer) to Razorpay Route Transfer
+          if (item.razorpayTransferId && item.routeTransferStatus === 'on_hold' && maturity.settlementDueDate) {
+            const dueMs = new Date(maturity.settlementDueDate).getTime();
+            const existingHoldMs = item.routeHoldUntil ? new Date(item.routeHoldUntil).getTime() : 0;
+            if (!existingHoldMs || Math.abs(dueMs - existingHoldMs) > 60000) {
+              item.routeHoldUntil = maturity.settlementDueDate;
+              const trfObj = (order.routeTransfers || []).find(t => t.transferId === item.razorpayTransferId);
+              if (trfObj) {
+                trfObj.onHoldUntil = maturity.settlementDueDate;
+                trfObj.updatedAt = now;
+              }
+              releaseTransferHold(item.razorpayTransferId, { onHoldUntil: maturity.settlementDueDate }).catch(() => {});
+              orderModified = true;
+            }
+          }
           lockedTotal += itemNetSettlement;
         } else if (maturity.status === 'on_hold') {
           if (item.settlementStatus !== 'on_hold') {
