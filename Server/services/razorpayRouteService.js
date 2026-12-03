@@ -175,7 +175,7 @@ export const createLinkedAccountForSeller = async (sellerOrId) => {
         email,
         phone: phone10 ? `+91${phone10}` : undefined,
         type: "route",
-        reference_id: String(seller._id),
+        reference_id: `BV${String(seller._id).slice(-16)}`,
         legal_business_name: legalName,
         business_type: resolvedBizType,
         contact_name: contactName,
