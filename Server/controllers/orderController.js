@@ -12,7 +12,7 @@ import { sendDeliveryPartnerWhatsAppDispatch } from "../services/whatsappService
 import { broadcastRealtimeEvent } from "../services/realtimeService.js";
 import { createShiprocketOrder, assignShiprocketAwb, generateShiprocketPickup, createShiprocketReturnOrder, getShiprocketLabel } from "../services/shiprocketService.js";
 import { processRazorpayRefund } from "../services/refundService.js";
-import { reverseAllOrderTransfers } from "../services/razorpayRouteService.js";
+import { reverseAllOrderTransfers, createTransfersForPayment } from "../services/razorpayRouteService.js";
 import { calculateSellerSettlement, calculateSettlementMaturity, reconcileSellerSettlementBalances, isGstExempted } from "../services/settlementService.js";
 import { 
   sendFast2SmsOrderPlaced,
@@ -2101,6 +2101,15 @@ export const createOrder = async (req, res) => {
     });
 
     await newOrder.save();
+
+    // Trigger Razorpay Route Split Transfer with `on_hold: true` if paid online via Razorpay
+    const isPaidOnlineOrder = String(newOrder.paymentStatus || "").toLowerCase() === "paid" ||
+      (newOrder.razorpayPaymentId && !String(newOrder.paymentMethod || "").toLowerCase().includes("cod"));
+    if (isPaidOnlineOrder && newOrder.razorpayPaymentId) {
+      createTransfersForPayment(newOrder, newOrder.razorpayPaymentId).catch(trfErr => {
+        console.warn("⚠️ [ROUTE] Order creation split transfer warning:", trfErr.message);
+      });
+    }
 
     // Auto-decrease product and kit stock in MongoDB in parallel as order is placed
     try {
