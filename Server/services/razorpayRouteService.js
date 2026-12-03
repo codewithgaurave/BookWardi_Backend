@@ -100,6 +100,23 @@ const mapIndianStateCode = (rawState) => {
   return cleaned.length === 2 ? cleaned.toUpperCase() : "UP";
 };
 
+const CODE_TO_FULL_STATE = {
+  AP: "Andhra Pradesh", AR: "Arunachal Pradesh", AS: "Assam", BR: "Bihar",
+  CT: "Chhattisgarh", GA: "Goa", GJ: "Gujarat", HR: "Haryana", HP: "Himachal Pradesh",
+  JH: "Jharkhand", KA: "Karnataka", KL: "Kerala", MP: "Madhya Pradesh", MH: "Maharashtra",
+  MN: "Manipur", ML: "Meghalaya", MZ: "Mizoram", NL: "Nagaland", OR: "Odisha",
+  PB: "Punjab", RJ: "Rajasthan", SK: "Sikkim", TN: "Tamil Nadu", TG: "Telangana",
+  TR: "Tripura", UP: "Uttar Pradesh", UT: "Uttarakhand", WB: "West Bengal",
+  AN: "Andaman and Nicobar Islands", CH: "Chandigarh", DN: "Dadra and Nagar Haveli",
+  DD: "Daman and Diu", DL: "Delhi", JK: "Jammu and Kashmir", LA: "Ladakh",
+  LD: "Lakshadweep", PY: "Puducherry"
+};
+
+const mapIndianStateFullName = (rawState) => {
+  const code = mapIndianStateCode(rawState);
+  return CODE_TO_FULL_STATE[code] || "Uttar Pradesh";
+};
+
 const cleanPhone10 = (phone) => {
   const digits = String(phone || "").replace(/\D/g, "");
   return digits.length >= 10 ? digits.slice(-10) : digits;
@@ -175,7 +192,20 @@ export const createLinkedAccountForSeller = async (sellerOrId) => {
           : {})
       };
 
-      const accRes = await rzpRequest("POST", "/v2/accounts", accountPayload);
+      let accRes;
+      try {
+        accRes = await rzpRequest("POST", "/v2/accounts", accountPayload);
+      } catch (firstErr) {
+        const msg = extractRzpErrorMessage(firstErr).toLowerCase();
+        if (msg.includes("state")) {
+          // Retry with full state name (e.g. "Uttar Pradesh") or 2-letter code depending on API validation
+          const fullState = mapIndianStateFullName(seller.state);
+          accountPayload.profile.addresses.registered.state = fullState;
+          accRes = await rzpRequest("POST", "/v2/accounts", accountPayload);
+        } else {
+          throw firstErr;
+        }
+      }
       accountId = accRes.id;
       seller.razorpayAccountId = accountId;
       seller.razorpayRouteStatus = accRes.status || "created";
