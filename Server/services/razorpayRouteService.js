@@ -549,30 +549,47 @@ export const handleRouteWebhookEvent = async (eventPayload) => {
   const entity = eventPayload?.payload?.transfer?.entity ||
     eventPayload?.payload?.reversal?.entity ||
     eventPayload?.payload?.account?.entity ||
+    eventPayload?.payload?.product?.entity ||
+    eventPayload?.payload?.merchant_product?.entity ||
+    eventPayload?.payload?.settlement?.entity ||
+    eventPayload?.payload?.refund?.entity ||
     null;
 
   if (!eventName || !entity) {
     return { handled: false, reason: "Unrecognized webhook payload" };
   }
 
-  // 1. Account Activation / Status Webhooks
-  if (eventName.startsWith("account.")) {
-    const accountId = entity.id;
+  // 1. Account & Route Product Activation / Status Webhooks
+  if (eventName.startsWith("account.") || eventName.startsWith("product.route.")) {
+    const accountId = entity.account_id || entity.id;
     const seller = await Seller.findOne({ razorpayAccountId: accountId });
     if (seller) {
       const statusMap = {
         "account.activated": "activated",
+        "account.instantly_activated": "activated",
+        "account.activated_kyc_pending": "activated",
         "account.under_review": "under_review",
         "account.needs_clarification": "needs_clarification",
-        "account.suspended": "suspended"
+        "account.rejected": "suspended",
+        "account.suspended": "suspended",
+        "product.route.activated": "activated",
+        "product.route.under_review": "under_review",
+        "product.route.needs_clarification": "needs_clarification",
+        "product.route.rejected": "suspended"
       };
-      seller.razorpayRouteStatus = statusMap[eventName] || entity.status || seller.razorpayRouteStatus;
+      seller.razorpayRouteStatus = statusMap[eventName] || entity.activation_status || entity.status || seller.razorpayRouteStatus;
       seller.razorpayRouteSyncedAt = new Date();
       await seller.save();
       console.log(`🔔 [ROUTE WEBHOOK] ${eventName} updated seller '${seller.storeName}' (${accountId})`);
       return { handled: true, event: eventName, sellerId: seller._id };
     }
     return { handled: false, reason: `Seller not found for account ${accountId}` };
+  }
+
+  // 2. Settlement Processed Webhook
+  if (eventName === "settlement.processed") {
+    console.log(`🔔 [ROUTE WEBHOOK] settlement.processed received: ${entity.id} (UTR: ${entity.utr || "N/A"})`);
+    return { handled: true, event: eventName, settlementId: entity.id };
   }
 
   // 2. Transfer Lifecycle Webhooks
