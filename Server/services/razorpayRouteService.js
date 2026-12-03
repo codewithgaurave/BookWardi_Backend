@@ -50,6 +50,56 @@ const mapBusinessType = (rawType) => {
   return "proprietorship";
 };
 
+const INDIAN_STATE_CODES = {
+  "andhra pradesh": "AP", "ap": "AP",
+  "arunachal pradesh": "AR", "ar": "AR",
+  "assam": "AS", "as": "AS",
+  "bihar": "BR", "br": "BR",
+  "chhattisgarh": "CT", "cg": "CT", "ct": "CT",
+  "goa": "GA", "ga": "GA",
+  "gujarat": "GJ", "gj": "GJ",
+  "haryana": "HR", "hr": "HR",
+  "himachal pradesh": "HP", "hp": "HP",
+  "jharkhand": "JH", "jh": "JH",
+  "karnataka": "KA", "ka": "KA",
+  "kerala": "KL", "kl": "KL",
+  "madhya pradesh": "MP", "mp": "MP",
+  "maharashtra": "MH", "mh": "MH",
+  "manipur": "MN", "mn": "MN",
+  "meghalaya": "ML", "ml": "ML",
+  "mizoram": "MZ", "mz": "MZ",
+  "nagaland": "NL", "nl": "NL",
+  "odisha": "OR", "orissa": "OR", "or": "OR", "od": "OR",
+  "punjab": "PB", "pb": "PB",
+  "rajasthan": "RJ", "rj": "RJ",
+  "sikkim": "SK", "sk": "SK",
+  "tamil nadu": "TN", "tamilnadu": "TN", "tn": "TN",
+  "telangana": "TG", "ts": "TG", "tg": "TG",
+  "tripura": "TR", "tr": "TR",
+  "uttar pradesh": "UP", "uttarpradesh": "UP", "up": "UP",
+  "uttarakhand": "UT", "uttaranchal": "UT", "uk": "UT", "ut": "UT",
+  "west bengal": "WB", "wb": "WB",
+  "andaman and nicobar islands": "AN", "an": "AN",
+  "chandigarh": "CH", "ch": "CH",
+  "dadra and nagar haveli": "DN", "dn": "DN",
+  "daman and diu": "DD", "dd": "DD",
+  "delhi": "DL", "new delhi": "DL", "nct of delhi": "DL", "dl": "DL",
+  "jammu and kashmir": "JK", "jk": "JK",
+  "ladakh": "LA", "la": "LA",
+  "lakshadweep": "LD", "ld": "LD",
+  "puducherry": "PY", "pondicherry": "PY", "py": "PY"
+};
+
+const mapIndianStateCode = (rawState) => {
+  const cleaned = String(rawState || "").trim().toLowerCase().replace(/[_-]+/g, " ").replace(/\s+/g, " ");
+  if (!cleaned) return "UP";
+  if (INDIAN_STATE_CODES[cleaned]) return INDIAN_STATE_CODES[cleaned];
+  for (const [name, code] of Object.entries(INDIAN_STATE_CODES)) {
+    if (cleaned.includes(name)) return code;
+  }
+  return cleaned.length === 2 ? cleaned.toUpperCase() : "UP";
+};
+
 const cleanPhone10 = (phone) => {
   const digits = String(phone || "").replace(/\D/g, "");
   return digits.length >= 10 ? digits.slice(-10) : digits;
@@ -107,7 +157,7 @@ export const createLinkedAccountForSeller = async (sellerOrId) => {
               street1: seller.addressDetails?.addressLine1 || seller.address || "Store Address",
               street2: seller.addressDetails?.addressLine2 || seller.addressDetails?.landmark || seller.city || "Main Market",
               city: seller.city || "Saharanpur",
-              state: String(seller.state || "UTTAR PRADESH").toUpperCase().replace(/\s+/g, "_"),
+              state: mapIndianStateCode(seller.state),
               postal_code: String(seller.pincode || "247001").replace(/\D/g, "").slice(0, 6) || "247001",
               country: "IN"
             }
