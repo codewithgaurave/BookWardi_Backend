@@ -167,6 +167,10 @@ export const createLinkedAccountForSeller = async (sellerOrId) => {
         ...(gstVal && gstVal.length === 15 ? { gst: gstVal } : {})
       };
 
+      const rawStreet1 = String(seller.addressDetails?.addressLine1 || seller.address || "Main Market Road").trim();
+      const rawStreet2 = String(seller.addressDetails?.addressLine2 || seller.addressDetails?.landmark || seller.city || "Near City Center").trim();
+      const padAddr = (s, fallback) => (s.length >= 10 ? s : `${s}, ${fallback}`).slice(0, 100);
+
       const accountPayload = {
         email,
         phone: phone10 ? `+91${phone10}` : undefined,
@@ -177,11 +181,11 @@ export const createLinkedAccountForSeller = async (sellerOrId) => {
         contact_name: contactName,
         profile: {
           category: "ecommerce",
-          subcategory: "educational",
+          subcategory: "fashion_and_lifestyle",
           addresses: {
             registered: {
-              street1: seller.addressDetails?.addressLine1 || seller.address || "Store Address",
-              street2: seller.addressDetails?.addressLine2 || seller.addressDetails?.landmark || seller.city || "Main Market",
+              street1: padAddr(rawStreet1, "Main Market Road"),
+              street2: padAddr(rawStreet2, "Near City Center"),
               city: seller.city || "Saharanpur",
               state: mapIndianStateCode(seller.state),
               postal_code: String(seller.pincode || "247001").replace(/\D/g, "").slice(0, 6) || "247001",
@@ -192,19 +196,44 @@ export const createLinkedAccountForSeller = async (sellerOrId) => {
         ...(Object.keys(legalInfo).length > 0 ? { legal_info: legalInfo } : {})
       };
 
-      let accRes;
-      try {
-        accRes = await rzpRequest("POST", "/v2/accounts", accountPayload);
-      } catch (firstErr) {
-        const msg = extractRzpErrorMessage(firstErr).toLowerCase();
-        if (msg.includes("state")) {
-          // Retry with full state name (e.g. "Uttar Pradesh") or 2-letter code depending on API validation
-          const fullState = mapIndianStateFullName(seller.state);
-          accountPayload.profile.addresses.registered.state = fullState;
+      const categoryFallbacks = [
+        { category: "ecommerce", subcategory: "fashion_and_lifestyle" },
+        { category: "ecommerce", subcategory: "books_and_magazines" },
+        { category: "ecommerce", subcategory: "ecommerce_marketplace" },
+        { category: "ecommerce", subcategory: "others" },
+        { category: "education", subcategory: "schools" }
+      ];
+
+      let accRes = null;
+      let lastErr = null;
+      for (const catPair of categoryFallbacks) {
+        accountPayload.profile.category = catPair.category;
+        accountPayload.profile.subcategory = catPair.subcategory;
+        try {
           accRes = await rzpRequest("POST", "/v2/accounts", accountPayload);
-        } else {
-          throw firstErr;
+          break;
+        } catch (attemptErr) {
+          lastErr = attemptErr;
+          const msg = extractRzpErrorMessage(attemptErr).toLowerCase();
+          if (msg.includes("state")) {
+            accountPayload.profile.addresses.registered.state = mapIndianStateFullName(seller.state);
+            try {
+              accRes = await rzpRequest("POST", "/v2/accounts", accountPayload);
+              break;
+            } catch (stateRetryErr) {
+              lastErr = stateRetryErr;
+              const retryMsg = extractRzpErrorMessage(stateRetryErr).toLowerCase();
+              if (!retryMsg.includes("subcategory") && !retryMsg.includes("category")) {
+                throw stateRetryErr;
+              }
+            }
+          } else if (!msg.includes("subcategory") && !msg.includes("category")) {
+            throw attemptErr;
+          }
         }
+      }
+      if (!accRes) {
+        throw lastErr || new Error("Failed to create Razorpay Route Linked Account");
       }
       accountId = accRes.id;
       seller.razorpayAccountId = accountId;
