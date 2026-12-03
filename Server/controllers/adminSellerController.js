@@ -6,6 +6,11 @@ import Product from "../models/Product.js";
 import { generateSellerFinancialStatementPDF } from "../services/invoiceService.js";
 import { calculateSellerSettlement, reconcileSellerSettlementBalances } from "../services/settlementService.js";
 import { registerSellerPickupAddress } from "../services/shiprocketService.js";
+import {
+  createLinkedAccountForSeller,
+  fetchLinkedAccountStatus,
+  linkExistingAccountToSeller
+} from "../services/razorpayRouteService.js";
 
 // Helper: Safely find seller by MongoDB ObjectId or fallback to email / phone / storeName
 const findSellerByIdOrQuery = async (id, selectFields = "") => {
@@ -148,6 +153,13 @@ export const approveSeller = async (req, res) => {
       } catch (srErr) {
         console.warn(`⚠️ [SHIPROCKET] Pickup registration failed for seller '${seller.storeName}':`, srErr.message);
       }
+    }
+
+    // Auto-create Razorpay Route Linked Account (acc_...) for split payments (graceful if not yet enabled)
+    if (!seller.razorpayAccountId) {
+      createLinkedAccountForSeller(seller._id).catch(routeErr => {
+        console.warn(`⚠️ [ROUTE] Auto Linked Account creation warning for '${seller.storeName}':`, routeErr.message);
+      });
     }
 
     // Also update corresponding User document in DB if exists
@@ -714,6 +726,48 @@ export const rejectSellerUpdates = async (req, res) => {
   } catch (error) {
     console.error("rejectSellerUpdates error:", error);
     res.status(500).json({ message: "Failed to reject seller updates", error: error.message });
+  }
+};
+
+// Create / Sync / Link Razorpay Route Linked Account for Seller
+export const syncSellerRouteAccount = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { accountId } = req.body || {};
+    const seller = await findSellerByIdOrQuery(id);
+    if (!seller) {
+      return res.status(404).json({ success: false, message: "Seller not found" });
+    }
+
+    const result = accountId
+      ? await linkExistingAccountToSeller(seller._id, accountId)
+      : await createLinkedAccountForSeller(seller._id);
+
+    const updatedSeller = await Seller.findById(seller._id).select("-password").lean();
+    return res.status(result.success ? 200 : 400).json({
+      ...result,
+      seller: updatedSeller
+    });
+  } catch (error) {
+    console.error("syncSellerRouteAccount error:", error);
+    return res.status(500).json({ success: false, message: error.message });
+  }
+};
+
+// Fetch Live Razorpay Route Linked Account Status for Seller
+export const getSellerRouteAccount = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const seller = await findSellerByIdOrQuery(id);
+    if (!seller) {
+      return res.status(404).json({ success: false, message: "Seller not found" });
+    }
+
+    const result = await fetchLinkedAccountStatus(seller._id);
+    return res.json(result);
+  } catch (error) {
+    console.error("getSellerRouteAccount error:", error);
+    return res.status(500).json({ success: false, message: error.message });
   }
 };
 

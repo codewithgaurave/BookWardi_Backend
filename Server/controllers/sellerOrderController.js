@@ -9,6 +9,7 @@ import { broadcastRealtimeEvent } from "../services/realtimeService.js";
 import { calculateSellerSettlement } from "../services/settlementService.js";
 import { sendOrderStatusSms, sendFast2SmsRefundProcessed } from "../services/smsService.js";
 import { processRazorpayRefund } from "../services/refundService.js";
+import { reverseAllOrderTransfers } from "../services/razorpayRouteService.js";
 import { createShiprocketOrder, assignShiprocketAwb, generateShiprocketPickup, getShiprocketLabel } from "../services/shiprocketService.js";
 import { getSellerInvoicePrefix, formatSellerInvoiceNumber } from "../utils/invoiceHelper.js";
 
@@ -629,6 +630,8 @@ export const formatSellerSingleOrder = (o, scope = null) => {
     totalDeductions: orderSettlement.totalDeductions,
     netSettlementAmount: orderSettlement.netSettlement,
     settlement: orderSettlement,
+    routeStatus: o.routeStatus || "none",
+    routeTransfers: Array.isArray(o.routeTransfers) ? o.routeTransfers : [],
     items: orderItems.map((item) => {
       const itemGross = Number(item.total || Math.max(0, (Number(item.price || 0) * Number(item.quantity || 1)) - Number(item.offerDiscount || item.discount || 0)));
       const itGstRate = Number(item.gstRate ?? item.gstPercent ?? item.gstPercentage ?? item.gst ?? (item.category?.toLowerCase()?.includes('book') ? 0 : 5));
@@ -1953,6 +1956,7 @@ export const handleSellerCancellationRefund = async (req, res) => {
       const isCustomerAccountProvided = customerRefundMethod === "UPI" || customerRefundMethod === "BANK" || Boolean(upiVal) || Boolean(acctVal);
 
       if (isCustomerAccountProvided) {
+        reverseAllOrderTransfers(order, "Cancellation refund to customer bank/UPI").catch(() => {});
         // Customer provided their own UPI or Bank Account: record direct customer payout
         const finalTxnId = req.body.refundTxnId || req.body.txnId || (upiVal ? `UPI-REF-${Date.now()}` : `BANK-REF-${Date.now()}`);
         order.refundStatus = "Completed";

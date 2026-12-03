@@ -155,7 +155,19 @@ const orderItemSchema = new mongoose.Schema({
   settlementRule: { type: String, default: "ONLINE_SELF_DELIVERY" },
   settlementDueDate: { type: Date, default: null },
   settlementMaturedAt: { type: Date, default: null },
-  isSettlementMatured: { type: Boolean, default: false }
+  isSettlementMatured: { type: Boolean, default: false },
+  razorpayTransferId: { type: String, default: "" },
+  razorpayAccountId: { type: String, default: "" },
+  routeTransferStatus: {
+    type: String,
+    enum: ["none", "created", "on_hold", "released", "processed", "settled", "reversed", "partially_reversed", "failed"],
+    default: "none"
+  },
+  routeTransferAmount: { type: Number, default: 0 },
+  routeHoldUntil: { type: Date, default: null },
+  routeSettledAt: { type: Date, default: null },
+  routeSettlementUtr: { type: String, default: "" },
+  routeReversalId: { type: String, default: "" }
 });
 
 const timelineEventSchema = new mongoose.Schema({
@@ -405,6 +417,30 @@ const orderSchema = new mongoose.Schema(
       type: Boolean,
       default: false
     },
+    routeStatus: {
+      type: String,
+      default: "none"
+    },
+    routeTransfers: [
+      {
+        transferId: { type: String, default: "" },
+        sellerId: { type: mongoose.Schema.Types.Mixed, default: null },
+        sellerStoreName: { type: String, default: "" },
+        accountId: { type: String, default: "" },
+        amount: { type: Number, default: 0 },
+        currency: { type: String, default: "INR" },
+        status: { type: String, default: "created" },
+        onHold: { type: Boolean, default: true },
+        onHoldUntil: { type: Date, default: null },
+        settledAt: { type: Date, default: null },
+        utr: { type: String, default: "" },
+        reversalId: { type: String, default: "" },
+        reversedAmount: { type: Number, default: 0 },
+        error: { type: String, default: "" },
+        createdAt: { type: Date, default: Date.now },
+        updatedAt: { type: Date, default: Date.now }
+      }
+    ],
     codCollectedAt: {
       type: Date,
       default: null

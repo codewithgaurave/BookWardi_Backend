@@ -1,6 +1,7 @@
 import Order from "../models/Order.js";
 import Seller from "../models/Seller.js";
 import { getSellerInvoicePrefix, formatSellerCreditNoteNumber } from "../utils/invoiceHelper.js";
+import { releaseTransferHold, reverseTransfer } from "./razorpayRouteService.js";
 
 /**
  * BookVardi Seller Settlement Rules Engine
@@ -882,6 +883,28 @@ export async function reconcileSellerSettlementBalances(sellerId, options = {}) 
           item.netSettlementAmount = 0;
           item.settlementStatus = 'refunded';
           item.isSettlementMatured = false;
+
+          // If this item has an active Razorpay Route transfer, reverse it back to primary account
+          if (item.razorpayTransferId && item.routeTransferStatus !== 'reversed' && item.routeTransferStatus !== 'failed') {
+            reverseTransfer(item.razorpayTransferId, null, {
+              orderId: String(order.orderId || order._id),
+              reason: 'Order cancelled/refunded during return window'
+            }).then(revRes => {
+              if (revRes?.success) {
+                Order.updateOne(
+                  { _id: order._id, "items._id": item._id },
+                  {
+                    $set: {
+                      "items.$.routeTransferStatus": "reversed",
+                      "items.$.routeReversalId": revRes.reversalId || ""
+                    }
+                  }
+                ).exec().catch(() => {});
+              }
+            }).catch(() => {});
+            item.routeTransferStatus = 'reversed';
+          }
+
           orderModified = true;
           continue; // Do NOT add anything to grossDelivered, totalDeductionsAll, maturedTotal, or lockedTotal
         }
@@ -926,6 +949,25 @@ export async function reconcileSellerSettlementBalances(sellerId, options = {}) 
             item.settlementStatus = 'credited';
             item.isSettlementMatured = true;
             item.settlementMaturedAt = item.settlementMaturedAt || now;
+            orderModified = true;
+          }
+          // Release Razorpay Route settlement hold (`on_hold: false`) once return window + buffer finishes
+          if (item.razorpayTransferId && item.routeTransferStatus === 'on_hold') {
+            releaseTransferHold(item.razorpayTransferId).then(relRes => {
+              if (relRes?.success) {
+                Order.updateOne(
+                  { _id: order._id, "items._id": item._id },
+                  { $set: { "items.$.routeTransferStatus": "released" } }
+                ).exec().catch(() => {});
+              }
+            }).catch(() => {});
+            item.routeTransferStatus = 'released';
+            const trfObj = (order.routeTransfers || []).find(t => t.transferId === item.razorpayTransferId);
+            if (trfObj) {
+              trfObj.status = 'released';
+              trfObj.onHold = false;
+              trfObj.updatedAt = now;
+            }
             orderModified = true;
           }
           maturedTotal += itemNetSettlement;

@@ -39,7 +39,9 @@ import {
   updateSellerCommission,
   downloadSellerFinancialStatement,
   approveSellerUpdates,
-  rejectSellerUpdates
+  rejectSellerUpdates,
+  syncSellerRouteAccount,
+  getSellerRouteAccount
 } from "../controllers/adminSellerController.js";
 import {
   getAllPayoutsAdmin,
@@ -141,6 +143,8 @@ router.put("/sellers/:id/commission", authenticateAdmin, updateSellerCommission)
 router.put("/sellers/:id/approve-updates", authenticateAdmin, approveSellerUpdates);
 router.put("/sellers/:id/reject-updates", authenticateAdmin, rejectSellerUpdates);
 router.get("/sellers/:id/finance-statement/pdf", authenticateAdmin, downloadSellerFinancialStatement);
+router.post("/sellers/:id/route-account", authenticateAdmin, syncSellerRouteAccount);
+router.get("/sellers/:id/route-account", authenticateAdmin, getSellerRouteAccount);
 
 // ==========================================
 // Admin Payout Ledger & Approvals

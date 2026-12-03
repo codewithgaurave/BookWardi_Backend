@@ -12,6 +12,7 @@ import { sendDeliveryPartnerWhatsAppDispatch } from "../services/whatsappService
 import { broadcastRealtimeEvent } from "../services/realtimeService.js";
 import { createShiprocketOrder, assignShiprocketAwb, generateShiprocketPickup, createShiprocketReturnOrder, getShiprocketLabel } from "../services/shiprocketService.js";
 import { processRazorpayRefund } from "../services/refundService.js";
+import { reverseAllOrderTransfers } from "../services/razorpayRouteService.js";
 import { calculateSellerSettlement, calculateSettlementMaturity, reconcileSellerSettlementBalances, isGstExempted } from "../services/settlementService.js";
 import { 
   sendFast2SmsOrderPlaced,
@@ -4528,6 +4529,8 @@ export const updateReturnExchangeStatus = async (req, res) => {
             ));
 
           if (isCustomerAccountProvided) {
+            // Reverse any held Razorpay Route split transfers back to primary account first
+            reverseAllOrderTransfers(order, "Return refund to customer bank/UPI").catch(() => {});
             // Customer provided their own UPI ID or Bank Account: record payout to customer's account (do NOT reverse to original card/payment source)
             const assignedTxnId = upiVal ? `UPI-REF-${Date.now()}` : `BANK-REF-${Date.now()}`;
             order.paymentStatus = "refunded";
@@ -4657,6 +4660,7 @@ export const updateReturnExchangeStatus = async (req, res) => {
         ));
 
       if (isCustomerAccountProvided) {
+        reverseAllOrderTransfers(order, "Return refund completed to customer bank/UPI").catch(() => {});
         finalRefundTxnId = finalRefundTxnId || order.refundTxnId || (upiVal ? `UPI-REF-${Date.now()}` : `BANK-REF-${Date.now()}`);
         order.refundTxnId = finalRefundTxnId;
         if (order.returnRequest) order.returnRequest.refundTxnId = finalRefundTxnId;

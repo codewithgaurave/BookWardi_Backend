@@ -9,6 +9,11 @@ import {
   sendFast2SmsPaymentSuccess, 
   sendFast2SmsPaymentFailed 
 } from "../services/smsService.js";
+import {
+  createTransfersForPayment,
+  verifyWebhookSignature,
+  handleRouteWebhookEvent
+} from "../services/razorpayRouteService.js";
 
 // Initialize Razorpay instance
 const getRazorpayInstance = () => {
@@ -194,8 +199,9 @@ export const verifyPayment = async (req, res) => {
 
     // 3. Double-check directly with Razorpay API (Ensure payment is genuine on Razorpay)
     const razorpay = getRazorpayInstance();
+    let rzpPayment = null;
     try {
-      const rzpPayment = await razorpay.payments.fetch(razorpay_payment_id);
+      rzpPayment = await razorpay.payments.fetch(razorpay_payment_id);
       if (rzpPayment) {
         if (rzpPayment.order_id && rzpPayment.order_id !== razorpay_order_id) {
           return res.status(400).json({
@@ -281,6 +287,13 @@ export const verifyPayment = async (req, res) => {
       );
 
       updatedOrder = await Order.findOne({ $or: orderQuery });
+
+      // Trigger Razorpay Route Split Transfer with `on_hold: true` (held until Return Window completes)
+      if (updatedOrder) {
+        createTransfersForPayment(updatedOrder, razorpay_payment_id).catch(trfErr => {
+          console.warn("⚠️ [ROUTE] Background split transfer warning:", trfErr.message);
+        });
+      }
 
       try {
         if (updatedOrder) {
@@ -382,5 +395,27 @@ export const getPaymentStats = async (req, res) => {
     res.json({ totalPayments: totalPayments[0]?.total || 0 });
   } catch (error) {
     res.status(500).json({ message: error.message });
+  }
+};
+
+// 6. Razorpay Route & Payment Webhook Handler (POST /api/payments/webhook)
+export const handleRazorpayWebhook = async (req, res) => {
+  try {
+    const signature = req.headers["x-razorpay-signature"];
+    const rawBody = req.rawBody ? req.rawBody.toString("utf8") : JSON.stringify(req.body || {});
+
+    if (process.env.RAZORPAY_WEBHOOK_SECRET) {
+      const isValid = verifyWebhookSignature(rawBody, signature);
+      if (!isValid) {
+        console.warn("⚠️ [RAZORPAY WEBHOOK] Invalid signature rejected.");
+        return res.status(400).json({ success: false, message: "Invalid webhook signature" });
+      }
+    }
+
+    const result = await handleRouteWebhookEvent(req.body);
+    return res.status(200).json({ success: true, ...result });
+  } catch (error) {
+    console.error("Razorpay webhook error:", error);
+    return res.status(500).json({ success: false, message: error.message });
   }
 };

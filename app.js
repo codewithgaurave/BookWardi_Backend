@@ -154,7 +154,12 @@ app.use("/api/users/forgot-password", authLimiter);
 app.use("/api/seller/login", authLimiter);
 app.use("/api/admin/login", authLimiter);
 
-app.use(express.json({ limit: "50mb" }));
+app.use(express.json({
+  limit: "50mb",
+  verify: (req, res, buf) => {
+    req.rawBody = buf;
+  }
+}));
 app.use(express.urlencoded({ extended: true, limit: "50mb" }));
 
 // Graceful handler for malformed JSON request bodies

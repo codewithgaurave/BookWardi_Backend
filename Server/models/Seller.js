@@ -201,6 +201,36 @@ const sellerSchema = new mongoose.Schema(
       default: null
     },
 
+    // Razorpay Route (Linked Account) Integration
+    razorpayAccountId: {
+      type: String,
+      trim: true,
+      default: ""
+    },
+    razorpayStakeholderId: {
+      type: String,
+      trim: true,
+      default: ""
+    },
+    razorpayProductId: {
+      type: String,
+      trim: true,
+      default: ""
+    },
+    razorpayRouteStatus: {
+      type: String,
+      enum: ["not_created", "created", "needs_clarification", "under_review", "activated", "suspended"],
+      default: "not_created"
+    },
+    razorpayRouteError: {
+      type: String,
+      default: ""
+    },
+    razorpayRouteSyncedAt: {
+      type: Date,
+      default: null
+    },
+
     // Financials, Wallet & Commission
     commissionPercentage: {
       type: Number,
